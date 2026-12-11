@@ -102,8 +102,8 @@ def _has_placeholder(value: str) -> bool:
 
 if _has_placeholder(DATABASE_URL) and _COMMAND != "gen_secrets":
     raise ImproperlyConfigured(
-        "DATABASE_URL still has placeholders (YOUR_...): paste the Session pooler URI from "
-        "Supabase > Connect, with your database password in it."
+        "DATABASE_URL still has placeholders (YOUR_...): paste the Transaction pooler URI (port 6543) "
+        "from Supabase > Connect, with your database password in it."
     )
 
 
@@ -134,8 +134,8 @@ try:
 except ValueError as exc:  # dj_database_url.ParseError: placeholders left in, or an unescaped password
     if _COMMAND != "gen_secrets":
         raise ImproperlyConfigured(
-            "DATABASE_URL is not a valid connection string. Paste the Session pooler URI from "
-            "Supabase > Connect and replace the password placeholder with your database password; "
+            "DATABASE_URL is not a valid connection string. Paste the Transaction pooler URI (port 6543) "
+            "from Supabase > Connect and replace the password placeholder with your database password; "
             "percent-encode any @ : / ? # [ ] % in the password (e.g. @ as %40)."
         ) from None
     DATABASES = {}
@@ -148,14 +148,20 @@ if _has_placeholder(REDIS_URL) and _COMMAND != "gen_secrets":
         "REDIS_URL still has placeholders (YOUR_...): use your Redis Cloud database's public "
         "endpoint and password, or remove the line to use a local Redis (docker-compose.yml runs one)."
     )
-REDIS_MAX_CONNECTIONS = env.get_int("REDIS_MAX_CONNECTIONS", 20, minimum=2)
+# Connection budget. Redis Cloud's free plan allows 30 connections for all processes together, and a
+# pool never shrinks once grown. Each process holds at most: REDIS_MAX_CONNECTIONS for the hub
+# (threads beyond that wait for a free one), CELERY_BROKER_POOL_LIMIT for queueing jobs, plus the
+# worker's own consumer connections. On Render (1 web process + 1 worker) that is about 15.
+REDIS_MAX_CONNECTIONS = env.get_int("REDIS_MAX_CONNECTIONS", 4, minimum=1)
+REDIS_POOL_TIMEOUT_SECONDS = env.get_float("REDIS_POOL_TIMEOUT_SECONDS", 10.0)
 
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": REDIS_URL,
         "KEY_PREFIX": "dj",
-        "OPTIONS": {"max_connections": 5, "socket_timeout": 5, "socket_connect_timeout": 5},
+        # The hub keeps its state through hub.redisconn, not Django's cache; keep this pool small.
+        "OPTIONS": {"max_connections": 2, "socket_timeout": 5, "socket_connect_timeout": 5},
     }
 }
 
@@ -283,7 +289,7 @@ CELERY_TIMEZONE = "UTC"
 CELERY_TASK_TIME_LIMIT = 90
 CELERY_TASK_SOFT_TIME_LIMIT = 60
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
-CELERY_BROKER_POOL_LIMIT = env.get_int("CELERY_BROKER_POOL_LIMIT", 4, minimum=1)
+CELERY_BROKER_POOL_LIMIT = env.get_int("CELERY_BROKER_POOL_LIMIT", 2, minimum=1)
 CELERY_BROKER_TRANSPORT_OPTIONS = {
     "visibility_timeout": 3600,
     "socket_timeout": 10,

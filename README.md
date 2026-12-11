@@ -66,10 +66,12 @@ Both need a paid plan (Starter): the free plan blocks outgoing SMTP, sleeps when
 background workers. Pick the Render region nearest your users and your Supabase project
 (Singapore for India).
 
-1. **Supabase:** in the project, open **Connect** and copy the **Session pooler** URI
-   (`postgresql://postgres.<ref>:[YOUR-PASSWORD]@aws-0-<region>.pooler.supabase.com:5432/postgres`)
-   with your database password in it. Percent-encode `@ : / ? # [ ] %` in the password. The
-   direct connection (`db.<ref>.supabase.co`) is IPv6-only, which Render can't reach.
+1. **Supabase:** in the project, open **Connect** and copy the **Transaction pooler** URI
+   (`postgresql://postgres.<ref>:[YOUR-PASSWORD]@aws-0-<region>.pooler.supabase.com:6543/postgres`)
+   with your database password in place of `[YOUR-PASSWORD]` (drop the brackets). Percent-encode
+   `@ : / ? # [ ] %` in the password (`@` as `%40`). Not the Session pooler (port 5432): it allows
+   only 15 clients on small plans and runs out. The direct connection (`db.<ref>.supabase.co`) is
+   IPv6-only, which Render can't reach.
 2. **Redis Cloud:** open the database, copy its **Public endpoint** and the `default` user's
    password: `redis://default:<password>@<endpoint>/0` (`rediss://` if TLS is on).
 3. **Render:** push this repository to GitHub or GitLab, then **New > Blueprint** and pick it.
@@ -86,10 +88,17 @@ background workers. Pick the Render region nearest your users and your Supabase 
    in the same browser. Its `network.client_ip` must be your own public IP, not an address of
    Render's: per-IP limits depend on it. (Behind Cloudflare, set `CLIENT_IP_HEADER=CF-Connecting-IP`.)
 
-Connection budget: the web service holds up to about 8 database connections (2 processes × 4
-threads) and the worker about 5, which fits Supabase's Session pooler on the free tier (15). Redis
-Cloud's free database allows 30 connections; if you see "max number of clients reached", lower
-`WEB_CONCURRENCY` to 1 or move to a larger Redis plan.
+Connection budget: Redis Cloud's free database allows 30 connections for every process together.
+Each hub process holds at most `REDIS_MAX_CONNECTIONS` (4) for itself, extra threads waiting for a
+free one, plus `CELERY_BROKER_POOL_LIMIT` (2) for queueing jobs; the worker adds a few for the queue.
+With one web process (`WEB_CONCURRENCY=1`) and the worker that is about 15, leaving room for a
+deploy, when old and new copies run side by side. If you see "max number of clients reached", stop
+other copies using the same Redis database (a local run counts) or move to a larger Redis plan.
+
+Before going live, stop any local copy that uses the same Redis database: its worker would take jobs
+from the same queue and send them from your machine. Admin sign-in codes go by email (until push is
+set up), so the SMTP settings must work: for Gmail, `smtp.gmail.com`, port 587, the Gmail address
+as `SMTP_USERNAME` and `EMAIL_FROM`, and a 16-letter App Password (not the account password).
 
 SMS, WhatsApp and push (FCM/APNs) stay off until their settings are added to **both** services
 (names in [.env.example](.env.example)).

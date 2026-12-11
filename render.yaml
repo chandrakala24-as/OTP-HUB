@@ -30,8 +30,10 @@ services:
         value: production
       - key: QUEUE_MODE
         value: celery
-      - key: WEB_CONCURRENCY  # gunicorn processes; each runs GUNICORN_THREADS threads
-        value: "2"
+      # gunicorn processes, each running GUNICORN_THREADS threads. One process fits Starter's half CPU
+      # and keeps the hub inside Redis Cloud's free 30 connections (about 15 for web + worker).
+      - key: WEB_CONCURRENCY
+        value: "1"
       - key: GUNICORN_THREADS
         value: "4"
       - key: TRUSTED_PROXY_COUNT  # Render's load balancer appends the caller's IP
@@ -43,7 +45,9 @@ services:
       # Your address, e.g. https://mt-otp-hub.onrender.com or your own domain (no trailing slash).
       - key: PUBLIC_BASE_URL
         sync: false
-      # Supabase > Connect > Session pooler URI, with your database password.
+      # Supabase > Connect > Transaction pooler URI (port 6543), with your database password.
+      # Not the Session pooler (port 5432): it allows only 15 clients on small plans, too few once a
+      # deploy runs the old and new web service side by side.
       - key: DATABASE_URL
         sync: false
       # Redis Cloud public endpoint: redis://default:<password>@<host>:<port>/0 (rediss:// with TLS).

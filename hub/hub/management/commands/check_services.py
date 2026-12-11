@@ -63,7 +63,7 @@ class Command(BaseCommand):
     def _database(self) -> None:
         self.stdout.write("Database")
         if not settings.DATABASES.get("default"):
-            self._fail("DATABASE_URL is not set (Supabase > Connect > Session pooler)")
+            self._fail("DATABASE_URL is not set (Supabase > Connect > Transaction pooler, port 6543)")
             return
         db = settings.DATABASES["default"]
         where = f"{db.get('USER')}@{db.get('HOST')}:{db.get('PORT')}/{db.get('NAME')}"
@@ -78,7 +78,12 @@ class Command(BaseCommand):
             if str(db.get("HOST", "")).startswith("db.") and str(db.get("HOST", "")).endswith(".supabase.co"):
                 self.stdout.write(
                     "        The direct host db.<project>.supabase.co is IPv6-only. From Render or Docker use the "
-                    "Session pooler string (Supabase > Connect > Session pooler)."
+                    "Transaction pooler string (Supabase > Connect > Transaction pooler, port 6543)."
+                )
+            elif "max clients" in str(exc):
+                self.stdout.write(
+                    "        Supabase's Session pooler (port 5432) allows only a few clients (15 on small plans). "
+                    "Use the Transaction pooler instead: the same URI with port 6543."
                 )
             return
         self._ok(f"PostgreSQL {version} at {where} ({elapsed:.0f} ms incl. connecting)")

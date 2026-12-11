@@ -15,7 +15,7 @@ def hub_configuration(app_configs: Any = None, **kwargs: Any) -> list:
         problems.append(
             Error(
                 "DATABASE_URL is not set.",
-                hint="Put your Supabase connection string in .env (Supabase > Connect > Session pooler), "
+                hint="Put your Supabase connection string in .env (Supabase > Connect > Transaction pooler, port 6543), "
                 "with your database password in place of [YOUR-PASSWORD].",
                 id="hub.E001",
             )

@@ -92,6 +92,25 @@ def test_worker_configuration() -> None:
     assert {"hub.run_job", "hub.check_alerts", "hub.sweep_expired"} <= registered
 
 
+def test_redis_connections_stay_within_a_small_budget() -> None:
+    # Redis Cloud's free plan allows 30 connections for all processes together, and a pool never
+    # shrinks once grown: each process must stay small, and busy threads must wait, not open more.
+    import redis
+    from django.conf import settings
+
+    from hub import redisconn
+
+    saved = redisconn._client
+    redisconn.set_redis(None)
+    try:
+        pool = redisconn.get_redis().connection_pool  # built lazily: nothing connects here
+        assert isinstance(pool, redis.BlockingConnectionPool)
+        assert pool.max_connections == settings.REDIS_MAX_CONNECTIONS <= 4
+    finally:
+        redisconn.set_redis(saved)
+    assert celery_app.conf.broker_pool_limit == settings.CELERY_BROKER_POOL_LIMIT <= 2
+
+
 def test_periodic_tasks_run(hub: Hub) -> None:
     assert tasks.sweep_expired.apply().get() == 0
     assert tasks.check_alerts.apply().get() == 0

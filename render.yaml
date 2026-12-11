@@ -1,0 +1,132 @@
+# Render Blueprint for the MT OTP Hub (https://render.com/docs/blueprint-spec).
+#
+# One Docker image (hub/Dockerfile), two services:
+#   mt-otp-hub          web service: the API (/v1, /admin) and the admin dashboard, on gunicorn.
+#                       Before each deploy it runs the database migrations on Supabase.
+#   mt-otp-hub-worker   background worker: Celery delivers the codes (push, email, SMS, WhatsApp),
+#                       runs the 20-second push fallback, spike alerts and expiry marking.
+# Database: Supabase (PostgreSQL). Live codes, sessions and the queue: Redis 7.4 (Redis Cloud).
+#
+# Render > New > Blueprint > this repository. Render asks for every "sync: false" value once (on
+# the web service); the worker reads the same values from it. Use the same secrets as your local
+# .env, because both talk to the same Supabase database.
+#
+# Plans: Starter (paid) for both. The free plan blocks outgoing SMTP (email codes), sleeps when
+# idle and has no background workers or pre-deploy commands.
+
+services:
+  - type: web
+    name: mt-otp-hub
+    runtime: docker
+    plan: starter
+    region: singapore  # nearest Render region to India; pick the one closest to your Supabase project
+    dockerfilePath: ./hub/Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    preDeployCommand: python manage.py migrate --noinput
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: QUEUE_MODE
+        value: celery
+      - key: WEB_CONCURRENCY  # gunicorn processes; each runs GUNICORN_THREADS threads
+        value: "2"
+      - key: GUNICORN_THREADS
+        value: "4"
+      - key: TRUSTED_PROXY_COUNT  # Render's load balancer appends the caller's IP
+        value: "1"
+      - key: DOCS_ENABLED
+        value: "false"
+      - key: PUSH_MODE
+        value: live
+      # Your address, e.g. https://mt-otp-hub.onrender.com or your own domain (no trailing slash).
+      - key: PUBLIC_BASE_URL
+        sync: false
+      # Supabase > Connect > Session pooler URI, with your database password.
+      - key: DATABASE_URL
+        sync: false
+      # Redis Cloud public endpoint: redis://default:<password>@<host>:<port>/0 (rediss:// with TLS).
+      - key: REDIS_URL
+        sync: false
+      # The five secrets: copy them from your .env (python manage.py gen_secrets made them).
+      - key: OTP_PEPPER
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: LOOKUP_KEY
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
+      # Email (SMTP). Gmail: smtp.gmail.com, 587, an app password. Amazon SES: its SMTP endpoint.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: ALERT_EMAILS
+        sync: false
+      # Push to the MT Authenticator stays off (with a log warning) until you add
+      # FCM_SERVICE_ACCOUNT_JSON (the Firebase service account JSON, pasted whole) to BOTH services.
+      # SMS and WhatsApp stay off until you add their settings (see .env.example) to BOTH services.
+      - key: SMS_PROVIDER
+        value: disabled
+      - key: WHATSAPP_PROVIDER
+        value: disabled
+
+  - type: worker
+    name: mt-otp-hub-worker
+    runtime: docker
+    plan: starter
+    region: singapore  # keep it in the same region as the web service
+    dockerfilePath: ./hub/Dockerfile
+    dockerContext: .
+    # Exactly one worker instance: --beat runs the periodic jobs and must run only once.
+    dockerCommand: celery -A otphub worker --beat --schedule=/tmp/celerybeat-schedule --pool=threads --concurrency=4 --without-gossip --without-mingle --loglevel=INFO
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: QUEUE_MODE
+        value: celery
+      - key: PUSH_MODE
+        value: live
+      - key: SMS_PROVIDER
+        value: disabled
+      - key: WHATSAPP_PROVIDER
+        value: disabled
+      - key: SMTP_PORT
+        value: "587"
+      - key: PUBLIC_BASE_URL
+        fromService: {type: web, name: mt-otp-hub, envVarKey: PUBLIC_BASE_URL}
+      - key: DATABASE_URL
+        fromService: {type: web, name: mt-otp-hub, envVarKey: DATABASE_URL}
+      - key: REDIS_URL
+        fromService: {type: web, name: mt-otp-hub, envVarKey: REDIS_URL}
+      - key: OTP_PEPPER
+        fromService: {type: web, name: mt-otp-hub, envVarKey: OTP_PEPPER}
+      - key: ENCRYPTION_KEY
+        fromService: {type: web, name: mt-otp-hub, envVarKey: ENCRYPTION_KEY}
+      - key: LOOKUP_KEY
+        fromService: {type: web, name: mt-otp-hub, envVarKey: LOOKUP_KEY}
+      - key: SESSION_SECRET
+        fromService: {type: web, name: mt-otp-hub, envVarKey: SESSION_SECRET}
+      - key: WEBHOOK_SECRET
+        fromService: {type: web, name: mt-otp-hub, envVarKey: WEBHOOK_SECRET}
+      - key: SMTP_HOST
+        fromService: {type: web, name: mt-otp-hub, envVarKey: SMTP_HOST}
+      - key: SMTP_USERNAME
+        fromService: {type: web, name: mt-otp-hub, envVarKey: SMTP_USERNAME}
+      - key: SMTP_PASSWORD
+        fromService: {type: web, name: mt-otp-hub, envVarKey: SMTP_PASSWORD}
+      - key: EMAIL_FROM
+        fromService: {type: web, name: mt-otp-hub, envVarKey: EMAIL_FROM}
+      - key: ALERT_EMAILS
+        fromService: {type: web, name: mt-otp-hub, envVarKey: ALERT_EMAILS}

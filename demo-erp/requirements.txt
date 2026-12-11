@@ -1,0 +1,4 @@
+# Exact tested versions: constraints.txt
+fastapi
+uvicorn
+httpx

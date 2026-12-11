@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Greenfield College ERP · Demo</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/common.js" defer></script>
+  <script src="/static/index.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <div class="brand"><span class="logo" aria-hidden="true">G</span>Greenfield College ERP <span class="tag">Demo</span></div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>Hostel gate pass, approved by the parent with an OTP</h1>
+      <p class="lead">
+        This is a small ERP for testing the MT OTP Hub. The warden asks for approval, and the OTP hub puts a code in
+        the parent's OTP section. The parent tells the warden the code, and the warden types it to approve the gate pass.
+      </p>
+    </section>
+
+    <div id="banner"></div>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>Hostel office</h2>
+        <p class="muted">Create a gate pass and type the code the parent tells you.</p>
+        <div id="wardens" class="people"></div>
+      </section>
+      <section class="card">
+        <h2>Parent portal</h2>
+        <p class="muted">Open the OTP section to see the code.</p>
+        <div id="parents" class="people"></div>
+      </section>
+    </div>
+
+    <p class="tip">
+      <strong>Tip:</strong> open the warden in one tab and a parent in another tab, side by side. Each one stays signed in.
+    </p>
+
+    <section class="card how">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li>
+          <strong>Warden asks.</strong> The ERP server calls the OTP hub:
+          <code>send_to_app(parent, "gate_pass", message)</code>. The hub makes a 6-digit code and keeps it for that parent
+          only. Nothing goes by email or SMS.
+        </li>
+        <li>
+          <strong>Parent opens OTP.</strong> The ERP server asks the hub for the signed-in parent's codes:
+          <code>inbox(parent)</code>, and shows them. The hub records that the parent has seen the code.
+        </li>
+        <li>
+          <strong>Parent tells the warden.</strong> By phone or in person, and only if they agree.
+        </li>
+        <li>
+          <strong>Warden types it.</strong> The ERP server calls <code>verify(code, request_id)</code>. If it's valid, the gate
+          pass is approved. The code works once, expires after 10 minutes, and is locked after 3 wrong tries.
+        </li>
+      </ol>
+      <p class="muted small" id="hub-link"></p>
+    </section>
+
+    <p class="muted small">Sign-in here is a demo shortcut with no passwords. A real ERP uses its own login.</p>
+  </main>
+</body>
+</html>

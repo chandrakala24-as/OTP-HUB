@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parent portal · Greenfield College ERP</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/common.js" defer></script>
+  <script src="/static/parent.js" defer></script>
+</head>
+<body>
+  <header class="topbar topbar-parent">
+    <div class="wrap topbar-in">
+      <div class="brand"><span class="logo" aria-hidden="true">G</span>Greenfield College ERP <span class="tag">Demo</span></div>
+      <nav class="topnav"><span class="section-name">Parent portal</span></nav>
+      <div class="user"><span id="who" class="muted"></span><button id="signout" class="btn btn-ghost" type="button">Sign out</button></div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="banner"></div>
+    <div class="parent-layout">
+      <nav class="side card" aria-label="Parent portal">
+        <button class="nav-item" type="button" data-tab="home">Home</button>
+        <button class="nav-item" type="button" data-tab="otp">OTP <span class="badge" id="otp-badge" hidden></span></button>
+        <button class="nav-item" type="button" data-tab="passes">Gate passes</button>
+      </nav>
+
+      <section id="tab-home" class="tab">
+        <h1 id="welcome">Welcome</h1>
+        <div id="otp-callout"></div>
+        <div id="children" class="grid-2"></div>
+      </section>
+
+      <section id="tab-otp" class="tab" hidden>
+        <h1>OTP</h1>
+        <p class="muted">
+          Codes the college sends when it needs your approval. Tell a code to the warden only if you agree with what it is for.
+        </p>
+        <div id="codes"></div>
+        <p class="muted small" id="otp-updated"></p>
+      </section>
+
+      <section id="tab-passes" class="tab" hidden>
+        <h1>Gate passes</h1>
+        <div id="passes"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

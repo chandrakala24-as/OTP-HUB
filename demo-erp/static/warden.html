@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hostel office · Greenfield College ERP</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/common.js" defer></script>
+  <script src="/static/warden.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <div class="brand"><span class="logo" aria-hidden="true">G</span>Greenfield College ERP <span class="tag">Demo</span></div>
+      <nav class="topnav"><span class="section-name">Hostel office</span></nav>
+      <div class="user"><span id="who" class="muted"></span><button id="signout" class="btn btn-ghost" type="button">Sign out</button></div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="banner"></div>
+    <div class="layout">
+      <aside class="card form-card">
+        <h2>New gate pass</h2>
+        <form id="new-pass" novalidate>
+          <label class="field">
+            <span class="label">Student</span>
+            <select name="student_id" id="student" required></select>
+          </label>
+          <p class="hint" id="parent-hint"></p>
+          <label class="field">
+            <span class="label">Reason</span>
+            <input name="reason" maxlength="80" required placeholder="e.g. Sister's wedding at home" autocomplete="off">
+          </label>
+          <div class="row-2">
+            <label class="field">
+              <span class="label">Leaving</span>
+              <input type="datetime-local" name="out_at" required>
+            </label>
+            <label class="field">
+              <span class="label">Returning</span>
+              <input type="datetime-local" name="return_at" required>
+            </label>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" id="create-btn">Send OTP to parent</button>
+          <p class="form-msg" id="form-msg" role="status"></p>
+        </form>
+        <p class="hint">The OTP hub puts a code in the parent's OTP section in the parent portal. Ask the parent for it
+          by phone, then type it on the gate pass.</p>
+      </aside>
+
+      <section class="passes-col">
+        <div class="section-head">
+          <h2>Gate passes</h2>
+          <span class="muted small" id="updated"></span>
+        </div>
+        <div id="passes"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

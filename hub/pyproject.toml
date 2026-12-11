@@ -1,0 +1,16 @@
+[project]
+name = "mt-otp-hub"
+version = "2.0.0"
+description = "MT OTP Hub: one service that creates, delivers and verifies OTPs for every company app"
+requires-python = ">=3.12"
+# Runtime dependencies: requirements.txt (exact tested versions: constraints.txt)
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "otphub.settings_test"
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"

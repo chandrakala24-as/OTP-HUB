@@ -1,0 +1,17 @@
+# The hub image (hub/Dockerfile) is built from the repository root. Send Docker only what that
+# image needs: never .env, virtualenvs, node_modules or the mobile app.
+**
+!hub/requirements.txt
+!hub/constraints.txt
+!hub/manage.py
+!hub/otphub/
+!hub/hub/
+!dashboard/package.json
+!dashboard/package-lock.json
+!dashboard/index.html
+!dashboard/tsconfig.json
+!dashboard/vite.config.ts
+!dashboard/public/
+!dashboard/src/
+**/__pycache__
+**/*.pyc

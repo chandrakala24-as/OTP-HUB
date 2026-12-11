@@ -1,0 +1,25 @@
+# Secrets: never commit them. .env.example is the template to copy.
+.env
+.env.*
+!.env.example
+secrets/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+*.db
+*.sqlite3
+celerybeat-schedule*
+
+# Node
+node_modules/
+# Built by `npm run build` and inside the Docker image; not kept in git
+dashboard/dist/
+
+# OS and editors
+.DS_Store
+Thumbs.db

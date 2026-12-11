@@ -1,0 +1,16 @@
+# MT OTP Hub (Django) runtime dependencies. Exact tested versions: constraints.txt
+Django>=5.2,<6.0
+djangorestframework>=3.16
+drf-spectacular>=0.28
+psycopg[binary]>=3.2
+dj-database-url>=2.3
+redis>=5.2
+celery[redis]>=5.5
+cryptography>=43
+argon2-cffi>=23.1
+httpx[http2]>=0.27
+PyJWT>=2.9
+phonenumbers>=8.13
+email-validator>=2.2
+whitenoise>=6.8
+gunicorn>=23.0

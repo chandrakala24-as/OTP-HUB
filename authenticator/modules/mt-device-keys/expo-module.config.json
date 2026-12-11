@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["MtDeviceKeysModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.mtdevicekeys.MtDeviceKeysModule"]
+  }
+}

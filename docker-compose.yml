@@ -1,0 +1,122 @@
+# MT OTP Hub (Django), run on one machine with Docker. Production runs on Render (render.yaml).
+#
+#   cp .env.example .env          # then fill in DATABASE_URL (Supabase), secrets and SMTP
+#   docker compose up -d --build                  # hub (API + dashboard), worker, Redis 7.4
+#   docker compose --profile dev up -d --build    # plus Mailpit, to read emails locally
+#
+# The database is Supabase (DATABASE_URL in .env); nothing here runs PostgreSQL. Redis: the
+# REDIS_URL in .env (e.g. Redis Cloud) if set, otherwise the redis service below.
+# Admin dashboard and API: http://localhost:${HTTP_PORT:-8080} (put TLS in front for other machines).
+
+x-hub: &hub
+  build:
+    context: .
+    dockerfile: hub/Dockerfile
+  image: mt-otp-hub:2.0.0
+  env_file: .env
+  environment:
+    DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env to your Supabase connection string (Session pooler)}
+    REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+    QUEUE_MODE: celery
+  restart: unless-stopped
+  # Provider keys as files (FCM service account, APNs .p8): mount them and point
+  # FCM_SERVICE_ACCOUNT_FILE / APNS_PRIVATE_KEY_FILE at /run/secrets/...
+  # volumes:
+  #   - ./secrets:/run/secrets:ro
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    # AOF so cooldowns, lockouts, sessions and queued jobs survive a restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *hub
+    # Creates/updates the tables in Supabase and keeps them out of Supabase's public Data API.
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+
+  web:
+    <<: *hub
+    ports:
+      - "${HTTP_PORT:-8080}:8000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env to your Supabase connection string (Session pooler)}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      QUEUE_MODE: celery
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${HTTP_PORT:-8080}}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=5).status != 200)"]
+      interval: 15s
+      timeout: 8s
+      retries: 6
+      start_period: 20s
+
+  worker:
+    <<: *hub
+    # Deliveries (push, email, SMS, WhatsApp), the 20-second push fallback, spike alerts and
+    # marking unused codes as expired (--beat). Run exactly one worker with --beat.
+    command:
+      - celery
+      - -A
+      - otphub
+      - worker
+      - --beat
+      - --schedule=/tmp/celerybeat-schedule
+      - --pool=threads
+      - --concurrency=4
+      - --without-gossip
+      - --without-mingle
+      - --loglevel=INFO
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["dev"]
+    ports:
+      - "8025:8025"  # web inbox at http://localhost:8025 (set SMTP_HOST=mailpit, SMTP_PORT=1025)
+    restart: unless-stopped
+
+  # Demo ERP (hostel gate pass) for testing the app-inbox channel. Not part of the hub.
+  # Set DEMO_ERP_API_KEY in .env (see demo-erp/README.md), then:
+  #   docker compose --profile demo up -d --build demo-erp      -> http://localhost:8090
+  demo-erp:
+    build:
+      context: ./demo-erp
+      additional_contexts:
+        sdk: ./sdks/python
+    image: mt-otp-hub-demo-erp:2.0.0
+    profiles: ["demo"]
+    environment:
+      HUB_URL: http://web:8000
+      HUB_API_KEY: ${DEMO_ERP_API_KEY:-}
+      HUB_DASHBOARD_URL: http://localhost:${HTTP_PORT:-8080}
+    ports:
+      - "${DEMO_ERP_PORT:-8090}:8090"
+    volumes:
+      - demoerpdata:/data
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  redisdata:
+  demoerpdata:

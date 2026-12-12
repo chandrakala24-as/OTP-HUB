@@ -89,3 +89,17 @@ def test_gen_secrets_prints_strong_values() -> None:
     values = dict(line.split("=", 1) for line in out.splitlines())
     assert set(values) == {"OTP_PEPPER", "ENCRYPTION_KEY", "LOOKUP_KEY", "SESSION_SECRET", "WEBHOOK_SECRET"}
     assert all(len(v) >= 32 for v in values.values())
+
+
+def test_send_test_email(hub: Hub, settings: Any, mailoutbox: list[Any]) -> None:
+    settings.EMAIL_FROM = "MT OTP Hub <otp@mt-company.in>"
+    out = run("send_test_email", "Priya@Company.com")
+    [msg] = mailoutbox
+    assert msg.to == ["priya@company.com"] and msg.subject == "MT OTP Hub test email"
+    assert "Sent to priya@company.com" in out and "smtp.hub.test" in out
+    assert settings.EMAIL_HOST_PASSWORD not in out or not settings.EMAIL_HOST_PASSWORD
+    with pytest.raises(CommandError, match="email address"):
+        run("send_test_email", "+919876543210")
+    settings.SMTP_HOST = ""
+    with pytest.raises(CommandError, match="SMTP_HOST is empty"):
+        run("send_test_email", "priya@company.com")

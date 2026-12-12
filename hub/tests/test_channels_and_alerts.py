@@ -226,6 +226,8 @@ def test_env_example_is_a_valid_production_config() -> None:
     env.update(example)
     env.update({name: os.urandom(24).hex() for name in ("OTP_PEPPER", "LOOKUP_KEY", "SESSION_SECRET", "WEBHOOK_SECRET")})
     env["ENCRYPTION_KEY"] = base64.b64encode(os.urandom(32)).decode()
+    # The SMTP login and sender are secrets too: production won't start without real ones.
+    env.update({"SMTP_USERNAME": "AKIAEXAMPLE", "SMTP_PASSWORD": "smtp-secret", "EMAIL_FROM": "MT OTP Hub <otp@mt-company.in>"})
     env["DATABASE_URL"] = "postgresql://postgres.abcdefghijklmnopqrst:p%40ss@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
     env["REDIS_URL"] = "redis://default:secret@redis-12345.c1.ap-south-1-1.ec2.redns.redis-cloud.com:12345/0"
     env["DJANGO_SETTINGS_MODULE"] = "otphub.settings"
@@ -277,3 +279,83 @@ def test_placeholders_and_bad_urls_are_explained() -> None:
     assert [line.split("=", 1)[0] for line in done.stdout.splitlines()] == [
         "OTP_PEPPER", "ENCRYPTION_KEY", "LOOKUP_KEY", "SESSION_SECRET", "WEBHOOK_SECRET"
     ]
+
+
+def _production_start(**overrides: str) -> subprocess.CompletedProcess[str]:
+    example = _example_env()
+    env = {k: v for k, v in os.environ.items() if k not in example}
+    env.update(example)
+    env.update({name: os.urandom(24).hex() for name in ("OTP_PEPPER", "LOOKUP_KEY", "SESSION_SECRET", "WEBHOOK_SECRET")})
+    env["ENCRYPTION_KEY"] = base64.b64encode(os.urandom(32)).decode()
+    env["DATABASE_URL"] = "postgresql://postgres.abcdefghijklmnopqrst:p%40ss@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+    env["REDIS_URL"] = "redis://default:secret@redis-12345.c1.ap-south-1-1.ec2.redns.redis-cloud.com:12345/0"
+    env.update({"SMTP_USERNAME": "user", "SMTP_PASSWORD": "Zq9-smtp-secret", "EMAIL_FROM": "MT <otp@mt-company.in>"})
+    env.update({"DJANGO_SETTINGS_MODULE": "otphub.settings", "OTPHUB_DOTENV": "off", **overrides})
+    env.pop("RENDER", None)
+    return subprocess.run(
+        [sys.executable, "-c", "import django; django.setup()"], cwd=HUB_DIR, env=env, capture_output=True, text=True, timeout=120
+    )
+
+
+@pytest.mark.parametrize(
+    ("overrides", "complaint"),
+    [
+        ({"SMTP_HOST": "mailpit", "SMTP_PORT": "1025", "SMTP_STARTTLS": "false"}, "local mail catcher"),
+        ({"SMTP_HOST": ""}, "SMTP_HOST is empty"),
+        ({"SMTP_USERNAME": "", "SMTP_PASSWORD": ""}, "SMTP_USERNAME and SMTP_PASSWORD are empty"),
+        ({"SMTP_PASSWORD": ""}, "set both SMTP_USERNAME and SMTP_PASSWORD"),
+        ({"SMTP_STARTTLS": "false"}, "SMTP_STARTTLS or SMTP_SSL must be true"),
+        ({"SMTP_PORT": "465"}, "port 465 needs SMTP_SSL=true"),
+        ({"EMAIL_FROM": "MT OTP Hub <no-reply@example.com>"}, "needs a real sender address"),
+    ],
+)
+def test_production_refuses_email_that_cant_reach_real_inboxes(overrides: dict[str, str], complaint: str) -> None:
+    done = _production_start(**overrides)
+    assert done.returncode != 0 and "Email can't reach real inboxes" in done.stderr and complaint in done.stderr
+    assert "Zq9-smtp-secret" not in done.stderr.split("ImproperlyConfigured:")[-1]  # never echoes the password
+
+
+def test_production_accepts_a_real_provider_and_an_internal_relay() -> None:
+    assert _production_start(SMTP_HOST="smtp.gmail.com").returncode == 0
+    assert _production_start(SMTP_HOST="smtp.gmail.com", SMTP_PORT="465", SMTP_SSL="true").returncode == 0
+    relay = _production_start(
+        SMTP_HOST="relay.corp.internal", SMTP_PORT="25", SMTP_STARTTLS="false",
+        SMTP_USERNAME="", SMTP_PASSWORD="", SMTP_ALLOW_INSECURE="true",
+    )
+    assert relay.returncode == 0, relay.stderr[-2000:]
+    assert _production_start(EMAIL_ENABLED="false", SMTP_HOST="").returncode == 0
+
+
+def test_email_channel_is_off_without_smtp_host(settings: SettingsWrapper) -> None:
+    from hub.channels.email import build_email_adapter
+
+    settings.EMAIL_CONFIGURED = False
+    assert build_email_adapter() is None
+    settings.EMAIL_CONFIGURED = True
+    assert isinstance(build_email_adapter(), SmtpEmailAdapter)
+
+
+def test_smtp_login_failure_is_explained(settings: SettingsWrapper, monkeypatch: pytest.MonkeyPatch) -> None:
+    import smtplib
+
+    from hub.channels import email as email_module
+    from hub.channels.base import DeliveryError
+
+    class Refusing:
+        def __enter__(self) -> None:
+            raise smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    settings.EMAIL_HOST = "smtp.gmail.com"
+    monkeypatch.setattr(email_module, "get_connection", lambda **kw: Refusing())
+    with pytest.raises(DeliveryError, match="SMTP login refused by smtp.gmail.com") as caught:
+        SmtpEmailAdapter().deliver(_msg(channel="email", to="a@b.com"))
+    assert "482913" not in caught.value.reason and not caught.value.permanent
+
+
+def test_reply_to(settings: SettingsWrapper, mailoutbox: list[Any]) -> None:
+    settings.EMAIL_REPLY_TO = "helpdesk@mt.example"
+    SmtpEmailAdapter().deliver(_msg(channel="email", to="a@b.com"))
+    assert mailoutbox[0].reply_to == ["helpdesk@mt.example"]

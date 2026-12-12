@@ -1,4 +1,4 @@
-"""Email adapter: SMTP through Django's mail system (Gmail, Amazon SES, Mailpit locally)."""
+"""Email adapter: real SMTP delivery through Django's mail system (Gmail, SES, SendGrid, ...)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,10 @@ class SmtpEmailAdapter(ChannelAdapter):
         if request_id:
             # Lets SES/SNS bounce and delivery notifications be matched back to the request.
             headers["X-MT-OTP-Request"] = request_id
-        msg = EmailMultiAlternatives(subject=subject, body=text, from_email=settings.EMAIL_FROM, to=[to], headers=headers)
+        reply_to = [settings.EMAIL_REPLY_TO] if getattr(settings, "EMAIL_REPLY_TO", None) else None
+        msg = EmailMultiAlternatives(
+            subject=subject, body=text, from_email=settings.EMAIL_FROM, to=[to], headers=headers, reply_to=reply_to
+        )
         if html:
             msg.attach_alternative(html, "text/html")
         return msg
@@ -36,6 +39,10 @@ class SmtpEmailAdapter(ChannelAdapter):
                 sent = connection.send_messages([msg])
         except smtplib.SMTPRecipientsRefused as exc:
             raise DeliveryError("email address was refused", permanent=True, invalid_target=True) from exc
+        except smtplib.SMTPAuthenticationError as exc:
+            # Wrong SMTP_USERNAME / SMTP_PASSWORD (Gmail needs an App Password). Every email fails
+            # until it is fixed, so say so plainly; the code itself is never in the error.
+            raise DeliveryError(f"SMTP login refused by {settings.EMAIL_HOST} (check SMTP_USERNAME/SMTP_PASSWORD)") from exc
         except (smtplib.SMTPException, OSError) as exc:
             raise DeliveryError(f"SMTP error: {type(exc).__name__}") from exc
         if not sent:
@@ -58,4 +65,4 @@ class SmtpEmailAdapter(ChannelAdapter):
 
 
 def build_email_adapter() -> SmtpEmailAdapter | None:
-    return SmtpEmailAdapter() if settings.EMAIL_ENABLED else None
+    return SmtpEmailAdapter() if getattr(settings, "EMAIL_CONFIGURED", settings.EMAIL_ENABLED) else None

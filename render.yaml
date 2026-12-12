@@ -64,7 +64,7 @@ services:
         sync: false
       - key: WEBHOOK_SECRET
         sync: false
-      # Email (SMTP). Gmail: smtp.gmail.com, 587, an app password. Amazon SES: its SMTP endpoint.
+      # Email (SMTP), required: admin sign-in codes are emailed. docs/email.md has each provider.
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
@@ -73,6 +73,10 @@ services:
         sync: false
       - key: SMTP_PASSWORD
         sync: false
+      - key: SMTP_STARTTLS
+        value: "true"
+      - key: SMTP_SSL
+        value: "false"
       - key: EMAIL_FROM
         sync: false
       - key: ALERT_EMAILS
@@ -106,8 +110,6 @@ services:
         value: disabled
       - key: WHATSAPP_PROVIDER
         value: disabled
-      - key: SMTP_PORT
-        value: "587"
       - key: PUBLIC_BASE_URL
         fromService: {type: web, name: mt-otp-hub, envVarKey: PUBLIC_BASE_URL}
       - key: DATABASE_URL
@@ -124,8 +126,15 @@ services:
         fromService: {type: web, name: mt-otp-hub, envVarKey: SESSION_SECRET}
       - key: WEBHOOK_SECRET
         fromService: {type: web, name: mt-otp-hub, envVarKey: WEBHOOK_SECRET}
+      # The worker sends the emails, so it needs every SMTP setting the web service has.
       - key: SMTP_HOST
         fromService: {type: web, name: mt-otp-hub, envVarKey: SMTP_HOST}
+      - key: SMTP_PORT
+        fromService: {type: web, name: mt-otp-hub, envVarKey: SMTP_PORT}
+      - key: SMTP_STARTTLS
+        fromService: {type: web, name: mt-otp-hub, envVarKey: SMTP_STARTTLS}
+      - key: SMTP_SSL
+        fromService: {type: web, name: mt-otp-hub, envVarKey: SMTP_SSL}
       - key: SMTP_USERNAME
         fromService: {type: web, name: mt-otp-hub, envVarKey: SMTP_USERNAME}
       - key: SMTP_PASSWORD

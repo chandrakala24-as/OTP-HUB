@@ -12,6 +12,7 @@ import os
 os.environ["OTPHUB_DOTENV"] = "off"  # ignore the developer's .env (it may hold Supabase credentials)
 os.environ["ENVIRONMENT"] = "test"
 os.environ.pop("DATABASE_URL", None)
+os.environ["SMTP_HOST"] = "smtp.hub.test"  # the email channel is on; pytest-django swaps in its outbox
 
 from .settings import *  # noqa: E402,F403
 from .settings import database_settings  # noqa: E402

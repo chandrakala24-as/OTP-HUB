@@ -15,7 +15,9 @@ import binascii
 import os
 import ssl
 import sys
+from email.utils import parseaddr
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import dj_database_url
@@ -202,16 +204,21 @@ DEVICE_SIGNATURE_MAX_SKEW_SECONDS = env.get_int("DEVICE_SIGNATURE_MAX_SKEW_SECON
 MAX_DEVICES_PER_USER = env.get_int("MAX_DEVICES_PER_USER", 5, minimum=1)
 DEFAULT_COUNTRY_CODE = env.get_str("DEFAULT_COUNTRY_CODE", "91")
 
-# --- Email: SMTP (Gmail, Amazon SES, Mailpit locally) through Django's mail system ----------------
+# --- Email: real delivery through any SMTP provider (Gmail / Google Workspace, Amazon SES, ------
+# SendGrid, Microsoft 365, Brevo, your own relay). Admin sign-in codes go this way. docs/email.md.
 EMAIL_ENABLED = env.get_bool("EMAIL_ENABLED", True)
-SMTP_HOST = env.get_str("SMTP_HOST", "localhost")
+SMTP_HOST = env.get_str("SMTP_HOST")  # empty = email is not configured (the channel stays off)
 SMTP_PORT = env.get_int("SMTP_PORT", 587, minimum=1)
 SMTP_USERNAME = env.get_optional("SMTP_USERNAME")
 SMTP_PASSWORD = env.get_optional("SMTP_PASSWORD")
-SMTP_STARTTLS = env.get_bool("SMTP_STARTTLS", True)
-SMTP_SSL = env.get_bool("SMTP_SSL", False)
+SMTP_STARTTLS = env.get_bool("SMTP_STARTTLS", True)  # port 587
+SMTP_SSL = env.get_bool("SMTP_SSL", False)  # implicit TLS, port 465
 SMTP_TIMEOUT_SECONDS = env.get_float("SMTP_TIMEOUT_SECONDS", 15.0)
+# Only for a relay inside your own network that accepts mail by IP address, without TLS or a login.
+SMTP_ALLOW_INSECURE = env.get_bool("SMTP_ALLOW_INSECURE", False)
 EMAIL_FROM = env.get_str("EMAIL_FROM", "MT OTP Hub <no-reply@manchestertech.example>")
+EMAIL_REPLY_TO = env.get_optional("EMAIL_REPLY_TO")
+EMAIL_CONFIGURED = EMAIL_ENABLED and bool(SMTP_HOST)
 
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_HOST = SMTP_HOST
@@ -222,6 +229,41 @@ EMAIL_USE_SSL = SMTP_SSL
 EMAIL_USE_TLS = SMTP_STARTTLS and not SMTP_SSL
 EMAIL_TIMEOUT = SMTP_TIMEOUT_SECONDS
 DEFAULT_FROM_EMAIL = EMAIL_FROM
+SERVER_EMAIL = EMAIL_FROM
+
+# Hosts that only catch mail on a developer's machine; real recipients never get it.
+_LOCAL_MAIL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "mailpit", "mailhog", "maildev", "smtp4dev"}
+
+
+def email_config_problems(cfg: Any = None) -> list[str]:
+    """Why the email settings can't deliver to real inboxes in production (empty = fine).
+
+    `cfg` is django.conf.settings when called at run time; by default this module's values.
+    """
+    c = cfg if cfg is not None else sys.modules[__name__]
+    if not c.EMAIL_ENABLED:
+        return []
+    problems: list[str] = []
+    if not c.SMTP_HOST:
+        problems.append("SMTP_HOST is empty (e.g. smtp.gmail.com, email-smtp.<region>.amazonaws.com, smtp.sendgrid.net)")
+    elif c.SMTP_HOST.lower() in _LOCAL_MAIL_HOSTS:
+        problems.append(f"SMTP_HOST={c.SMTP_HOST} is a local mail catcher, not a real mail provider")
+    if bool(c.SMTP_USERNAME) != bool(c.SMTP_PASSWORD):
+        problems.append("set both SMTP_USERNAME and SMTP_PASSWORD, or neither")
+    if not c.SMTP_ALLOW_INSECURE:
+        if not (c.SMTP_STARTTLS or c.SMTP_SSL):
+            problems.append("SMTP_STARTTLS or SMTP_SSL must be true (codes and the password must not travel in clear text)")
+        if not c.SMTP_USERNAME:
+            problems.append("SMTP_USERNAME and SMTP_PASSWORD are empty (set SMTP_ALLOW_INSECURE=true only for an internal relay)")
+    if c.SMTP_SSL and c.SMTP_PORT == 587:
+        problems.append("SMTP_SSL=true is for port 465; on port 587 use SMTP_STARTTLS=true and SMTP_SSL=false")
+    if not c.SMTP_SSL and c.SMTP_PORT == 465:
+        problems.append("port 465 needs SMTP_SSL=true (or use port 587 with SMTP_STARTTLS=true)")
+    _, from_addr = parseaddr(c.EMAIL_FROM)
+    domain = from_addr.rpartition("@")[2].lower()
+    if "@" not in from_addr or not domain or domain == "example.com" or domain.endswith((".example", ".test", ".invalid", ".local")):
+        problems.append(f"EMAIL_FROM={c.EMAIL_FROM!r} needs a real sender address your provider has verified")
+    return problems
 
 # --- Push to the MT Authenticator: FCM (Android) and APNs (iOS); "log" prints instead -------------
 PUSH_MODE = env.get_choice("PUSH_MODE", ("live", "log", "disabled"), "log")
@@ -414,3 +456,10 @@ if IS_PRODUCTION and _COMMAND != "gen_secrets":
         raise ImproperlyConfigured("Production must use QUEUE_MODE=celery so slow providers don't block the API")
     if not DATABASE_URL:
         raise ImproperlyConfigured("Set DATABASE_URL to your Supabase connection string")
+    _email_problems = email_config_problems()
+    if _email_problems:
+        raise ImproperlyConfigured(
+            "Email can't reach real inboxes, and admin sign-in codes are sent by email: "
+            + "; ".join(_email_problems)
+            + ". See docs/email.md (or set EMAIL_ENABLED=false only if every admin signs in with push)."
+        )

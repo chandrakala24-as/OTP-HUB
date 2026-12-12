@@ -2,7 +2,6 @@
 #
 #   cp .env.example .env          # then fill in DATABASE_URL (Supabase), secrets and SMTP
 #   docker compose up -d --build                  # hub (API + dashboard), worker, Redis 7.4
-#   docker compose --profile dev up -d --build    # plus Mailpit, to read emails locally
 #
 # The database is Supabase (DATABASE_URL in .env); nothing here runs PostgreSQL. Redis: the
 # REDIS_URL in .env (e.g. Redis Cloud) if set, otherwise the redis service below.
@@ -86,13 +85,6 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-
-  mailpit:
-    image: axllent/mailpit:latest
-    profiles: ["dev"]
-    ports:
-      - "8025:8025"  # web inbox at http://localhost:8025 (set SMTP_HOST=mailpit, SMTP_PORT=1025)
-    restart: unless-stopped
 
   # Demo ERP (hostel gate pass) for testing the app-inbox channel. Not part of the hub.
   # Set DEMO_ERP_API_KEY in .env (see demo-erp/README.md), then:

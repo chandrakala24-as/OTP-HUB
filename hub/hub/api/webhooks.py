@@ -45,7 +45,9 @@ def twilio_signature(auth_token: str, url: str, params: dict[str, str]) -> str:
 
 
 def _check_token(request: Request) -> None:
-    given = request.query_params.get("token", "")
+    # Prefer the X-Webhook-Token header: query strings end up in access and proxy logs.
+    # ?token= still works for providers that can't send custom headers.
+    given = request.META.get("HTTP_X_WEBHOOK_TOKEN") or request.query_params.get("token", "")
     if not hmac.compare_digest(given.encode(), settings.WEBHOOK_SECRET.encode()):
         raise HubError(401, "unauthorized", "Bad webhook token")
 

@@ -97,8 +97,9 @@ other copies using the same Redis database (a local run counts) or move to a lar
 
 Before going live, stop any local copy that uses the same Redis database: its worker would take jobs
 from the same queue and send them from your machine. Admin sign-in codes go by email (until push is
-set up), so the SMTP settings must work: for Gmail, `smtp.gmail.com`, port 587, the Gmail address
-as `SMTP_USERNAME` and `EMAIL_FROM`, and a 16-letter App Password (not the account password).
+set up) to the admin's real inbox, so the SMTP settings must work; production refuses to start
+without them. [docs/email.md](docs/email.md) has the settings for Gmail / Google Workspace, Amazon
+SES, SendGrid, Microsoft 365 and Brevo. Check with `python manage.py send_test_email you@company.com`.
 
 SMS, WhatsApp and push (FCM/APNs) stay off until their settings are added to **both** services
 (names in [.env.example](.env.example)).
@@ -122,8 +123,8 @@ If the first (FastAPI) hub is still running from this folder, stop it first; its
 other names: `docker compose down --remove-orphans`. That keeps its volumes (`otphub_pgdata` holds
 its PostgreSQL data); the new hub starts with an empty Supabase database.
 
-To read emails locally, run `docker compose --profile dev up -d` to start Mailpit on port 8025,
-and set `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `SMTP_STARTTLS=false` in `.env`.
+Emails (including admin sign-in codes) go to real inboxes through the SMTP provider in `.env`;
+see [docs/email.md](docs/email.md). For local work, a Gmail account with an App Password is enough.
 
 ## Manage the hub
 
@@ -138,6 +139,7 @@ python manage.py update_app --slug erp --add-channels app --add-purposes gate_pa
 python manage.py rotate_key --slug erp --grace-minutes 60
 python manage.py list_apps
 python manage.py check_services [--smtp]      # what the hub can reach, without printing secrets
+python manage.py send_test_email you@company.com   # one real email through the SMTP settings
 python manage.py gen_secrets
 ```
 
@@ -282,7 +284,7 @@ These were needed to make the design work end to end:
   Celery job path, the Python SDK end to end, the management commands, the settings checks, and
   the Supabase table lock-down.
 - Docker: the image builds (dashboard type-checked and built inside it). The whole stack ran:
-  gunicorn web, Celery worker with beat, Redis 7.4 and Mailpit, with a PostgreSQL 17 container
+  gunicorn web, Celery worker with beat and Redis 7.4, with a PostgreSQL 17 container
   standing in for Supabase. `check_services` was all OK. From outside, through the SDK and HTTP:
   - an email code delivered by the worker, verified once, then refused;
   - the status trail, the resend cooldown and the app inbox;

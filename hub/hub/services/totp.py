@@ -16,8 +16,10 @@ import struct
 import time
 import uuid
 
+import redis
 from django.db import transaction
 from django.utils import timezone
+from redis.exceptions import WatchError
 
 from ..crypto import constant_time_equals, get_crypto, seal_for_device
 from ..models import ClientApp, Device, OtpRequest
@@ -59,6 +61,28 @@ def provision(device: Device) -> dict[str, str]:
     return seal_for_device(device.public_key, payload, aad=f"totp:{device.id}")
 
 
+def claim_step(r: redis.Redis, device: Device, step: int) -> bool:
+    """Record `step` as used on this device, atomically: True only for the one caller that wins.
+
+    WATCH/MULTI makes the read and the write one step, so two parallel verifications of the
+    same code can't both pass the replay check.
+    """
+    last_key = f"totp:{device.id}:last"
+    with r.pipeline(transaction=True) as pipe:
+        try:
+            pipe.watch(last_key)
+            last = pipe.get(last_key)
+            if last is not None and int(last) >= step:
+                pipe.unwatch()
+                return False
+            pipe.multi()
+            pipe.set(last_key, step, ex=PERIOD * (2 * WINDOW + 2))
+            pipe.execute()
+            return True
+        except WatchError:
+            return False
+
+
 def verify_totp(app: ClientApp, user_ref: str, purpose: str, code: str, ip: str | None) -> Outcome:
     r = get_redis()
     crypto = get_crypto()
@@ -89,18 +113,14 @@ def verify_totp(app: ClientApp, user_ref: str, purpose: str, code: str, ip: str 
     if not candidates:
         constant_time_equals(hotp("A" * 32, now_step), code)  # equalize work
 
-    if matched:
-        device, step = matched
-        # Replay protection: a step can be used once per device.
-        last_key = f"totp:{device.id}:last"
-        last = r.get(last_key)
-        if last is not None and int(last) >= step:
-            matched = None
-        else:
-            r.set(last_key, step, ex=PERIOD * (2 * WINDOW + 2))
+    if matched and not claim_step(r, matched[0], matched[1]):
+        matched = None  # this step was already used on this device (a replay or a parallel request)
 
     if matched and user_id is not None:
-        r.delete(keys.attempts)
+        if not r.exists(keys.code):
+            # Reset the shared counter only when no sent code is live, so a TOTP success
+            # never hands fresh tries to someone guessing that code.
+            r.delete(keys.attempts)
         now = timezone.now()
         with transaction.atomic():
             req = OtpRequest.objects.create(

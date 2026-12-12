@@ -10,6 +10,7 @@ Prints hosts and versions, never passwords or keys.
 
 from __future__ import annotations
 
+import smtplib
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,7 +31,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--no-worker", action="store_true", help="Skip pinging the Celery worker")
-        parser.add_argument("--smtp", action="store_true", help="Also open (and close) a connection to the SMTP server")
+        parser.add_argument("--smtp", action="store_true", help="Also connect and log in to the SMTP server (send one with: send_test_email you@company.com)")
 
     def _ok(self, text: str) -> None:
         self.stdout.write(self.style.SUCCESS("  OK    ") + text)
@@ -154,13 +155,24 @@ class Command(BaseCommand):
         self._ok("app: built in (company app inbox)")
         if settings.PUSH_MODE == "log":
             self._warn("PUSH_MODE=log: pushes are only written to the log (phones fetch codes when opened)")
+        from otphub.settings import email_config_problems
+
+        for problem in email_config_problems(settings):
+            report = self._fail if settings.IS_PRODUCTION else self._warn
+            report(f"email: {problem}")
         if smtp and "email" in adapters:
             from django.core.mail import get_connection
 
             try:
                 with get_connection(fail_silently=False):
                     pass
-                self._ok(f"SMTP {settings.EMAIL_HOST}:{settings.EMAIL_PORT} accepted the connection")
+                login = " and the login" if settings.EMAIL_HOST_USER else ""
+                self._ok(f"SMTP {settings.EMAIL_HOST}:{settings.EMAIL_PORT} accepted the connection{login}")
+            except smtplib.SMTPAuthenticationError:
+                self._fail(
+                    f"SMTP {settings.EMAIL_HOST}:{settings.EMAIL_PORT} refused the login for {settings.EMAIL_HOST_USER}: "
+                    "check SMTP_USERNAME/SMTP_PASSWORD (Gmail and Microsoft 365 need an app password)"
+                )
             except Exception as exc:  # noqa: BLE001
                 self._fail(f"SMTP {settings.EMAIL_HOST}:{settings.EMAIL_PORT}: {type(exc).__name__}: {str(exc)[:200]}")
 

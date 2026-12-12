@@ -27,10 +27,10 @@ docker compose run --rm web python manage.py create_app --name "Demo ERP" --slug
 **Start, stop and watch:**
 
 ```bash
-docker compose --profile dev --profile demo up -d --build     # hub + Mailpit + demo ERP
+docker compose --profile demo up -d --build                   # hub + demo ERP
 docker compose --profile demo ps                              # is it running?
 docker compose logs -f demo-erp                               # its log
-docker compose --profile dev --profile demo down              # stop everything (data is kept)
+docker compose --profile demo down                            # stop everything (data is kept)
 ```
 
 **Start afresh** (deletes the demo ERP's gate passes, not the hub's logs):

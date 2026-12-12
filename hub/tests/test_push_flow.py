@@ -191,3 +191,56 @@ def test_totp_requires_app_permission(hub: Hub) -> None:
     _, key, _ = _linked(hub)
     resp = hub.verify(key, method="totp", user_ref="u-1", purpose="login", code="123456")
     assert resp.status_code == 403
+
+
+def test_totp_step_claim_is_atomic(hub: Hub, fake_redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from hub.services.totp import claim_step
+
+    device = SimpleNamespace(id="dev-race")
+    key = "totp:dev-race:last"
+    real_pipeline = fake_redis.pipeline
+    raced: list[bool] = []
+
+    def racing_pipeline(*args: Any, **kwargs: Any) -> Any:
+        pipe = real_pipeline(*args, **kwargs)
+        real_get = pipe.get
+
+        def get(name: str) -> Any:
+            value = real_get(name)
+            if not raced:  # a parallel request claims the same step between our read and our write
+                raced.append(True)
+                fake_redis.set(key, 7)
+            return value
+
+        pipe.get = get
+        return pipe
+
+    monkeypatch.setattr(fake_redis, "pipeline", racing_pipeline)
+    assert claim_step(fake_redis, device, 7) is False  # only one of the two requests may win
+    monkeypatch.undo()
+    assert claim_step(fake_redis, device, 8) is True
+    assert claim_step(fake_redis, device, 8) is False
+
+
+def test_totp_success_keeps_live_code_attempts(hub: Hub) -> None:
+    _, key, device = _linked(hub, totp_enabled=True)
+    secret = device.open(device.totp_sealed)["secret"]
+    assert hub.send(key).status_code == 200  # a sent code is now live for u-1 / login
+    for _ in range(2):
+        assert hub.verify(key, user_ref="u-1", purpose="login", code="000000").json()["valid"] is False
+    assert hub.verify(key, method="totp", user_ref="u-1", purpose="login", code=totp(secret)).json()["valid"] is True
+    wrong = hub.verify(key, user_ref="u-1", purpose="login", code="000000").json()
+    assert wrong["attempts_left"] == 1  # 5 allowed, 4 used: the TOTP success didn't reset the counter
+
+
+def test_totp_success_resets_attempts_without_live_code(hub: Hub) -> None:
+    _, key, device = _linked(hub, totp_enabled=True)
+    secret = device.open(device.totp_sealed)["secret"]
+    bad = hotp(secret, 1)
+    for _ in range(2):
+        assert hub.verify(key, method="totp", user_ref="u-1", purpose="login", code=bad).json()["valid"] is False
+    assert hub.verify(key, method="totp", user_ref="u-1", purpose="login", code=totp(secret)).json()["valid"] is True
+    wrong = hub.verify(key, method="totp", user_ref="u-1", purpose="login", code=bad).json()
+    assert wrong["attempts_left"] == 4

@@ -93,3 +93,12 @@ def test_ses_bounce_via_header(hub: Hub) -> None:
     resp = hub.client.post("/v1/webhooks/ses?token=test-webhook-secret", content=json.dumps(envelope))
     assert resp.json()["applied"] == 1
     assert hub.status(key, rid)["status"] == "failed"
+
+
+def test_webhook_token_in_header(hub: Hub) -> None:
+    _sms_request(hub)
+    body = [{"requestId": "sms-ref-1", "status": "1"}]
+    bad = hub.client.post("/v1/webhooks/msg91", json=body, headers={"X-Webhook-Token": "guess"})
+    assert bad.status_code == 401
+    resp = hub.client.post("/v1/webhooks/msg91", json=body, headers={"X-Webhook-Token": "test-webhook-secret"})
+    assert resp.json()["applied"] == 1
